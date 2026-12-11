@@ -259,6 +259,22 @@ p{margin:0}
 .sug:active{background:#f6efe9;border-color:#e2c3b2}
 .thumb{background-color:#efe6de;background-image:url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23c6ae9d'%20stroke-width='1.4'%20stroke-linecap='round'%3E%3Ccircle%20cx='12'%20cy='12'%20r='7.4'/%3E%3Cpath%20d='M6.4%209.6c4%201%207%203.9%208.3%208.1M7.8%207.4c4%201.4%207.1%204.4%208.3%208.9'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:center;background-size:34px}
 </style>
+<style>
+/* ===== المخزون ===== */
+.card.out .thumb img{opacity:.4;filter:saturate(.55)}
+.card.out .card-name{color:#8a93a1}
+.card.out .add{background:#c9cfd8;box-shadow:none;cursor:not-allowed}
+.card.out .add:active{transform:none}
+.oos{position:absolute;inset-inline:8px;bottom:8px;text-align:center;background:rgba(29,36,48,.87);color:#fff;font-size:11px;font-weight:700;padding:4px 8px;border-radius:99px}
+.pd-stock{display:inline-block;font-size:11px;font-weight:600;color:#69717f;background:#f1f4f9;padding:3px 9px;border-radius:99px;margin-top:8px}
+.pd-stock.out{color:#8d3b2a;background:#f7e6df}
+.pd-img.out img{opacity:.55;filter:saturate(.6)}
+.ci.out .ci-img img{filter:grayscale(.45);opacity:.65}
+.ci-flag{display:inline-block;font-size:10.5px;font-weight:700;color:#8d3b2a;background:#f7e6df;padding:2px 7px;border-radius:99px;margin-inline-start:6px;vertical-align:middle}
+.ci-note{font-size:11.5px;color:#8d3b2a;margin-top:3px;font-weight:600}
+.oos-note{font-size:11.5px;color:#8d3b2a;text-align:center;margin-top:8px;font-weight:600}
+.btn[disabled]{opacity:.55;pointer-events:none}
+</style>
 </head>
 <body>
 <a class="skip" href="#main">تخطّي للمحتوى</a>
@@ -503,6 +519,24 @@ var SHIPPING = {
   ]
 };
 
+/* ===== المخزون: اكتبي هنا بس اللي خلص أو اللي باقي منه شوية ===== */
+var STOCK = {
+  /* الطريقة بسيطة: اسم المنتج زي ما هو مكتوب في المتجر بالظبط، وبعده نقطتين والكمية.
+     0 = المنتج غير متوفر، وأي رقم أكبر = الكمية اللي باقية (مثال: 3 يعني باقي 3 قطع).
+     أي منتج مش مكتوب هنا معناه متوفر عادي، فمش لازم تكتبي الـ 250 كلهم.
+     خلي الفاصلة , في آخر كل سطر، وامسحي السطر كله لو عايزة تشيلي منتج من القايمة.
+
+     مثال:
+     'شنطة كتف كروشيه نرمين': 0,
+     'قبعة كروشيه سفينة': 2 */
+
+  'شنطة كتف كروشيه نرمين': 0,
+  'قبعة كروشيه ميرا': 0,
+  'مفرش سفرة كروشيه قرفة': 0,
+  'معلّقة حيطة ماكراميه صفية': 0,
+  'قبعة كروشيه سفينة': 2
+};
+
 (function () {
   'use strict';
   var PRODUCTS = JSON.parse(document.getElementById('productData').textContent);
@@ -528,6 +562,24 @@ var SHIPPING = {
   try { cart = JSON.parse(localStorage.getItem('kh-cart-v1') || '{}') || {}; } catch (e) { cart = {}; }
   Object.keys(cart).forEach(function (k) { if (!bySlug[k]) delete cart[k]; });
   var saveCart = function () { try { localStorage.setItem('kh-cart-v1', JSON.stringify(cart)); } catch (e) {} };
+
+  /* ---------- stock ---------- */
+  var LOW_MAX = 3;   /* الكمية اللي تحت كده يبان معاها "باقي X قطع" */
+  var stockBySlug = (function () {
+    var byName = {}, map = {};
+    PRODUCTS.forEach(function (p) { byName[norm(p.name)] = p.slug; });
+    Object.keys(STOCK).forEach(function (k) {
+      var slug = bySlug[k] ? k : byName[norm(k)];
+      var q = parseInt(STOCK[k], 10);
+      if (slug && !isNaN(q)) map[slug] = Math.max(0, q);
+    });
+    return map;
+  })();
+  var stockOf = function (slug) { return stockBySlug.hasOwnProperty(slug) ? stockBySlug[slug] : null; };
+  var outOfStock = function (slug) { return stockOf(slug) === 0; };
+  var lowStock = function (slug) { var s = stockOf(slug); return (s !== null && s > 0 && s <= LOW_MAX) ? s : null; };
+  var anyOut = function () { return Object.keys(cart).some(function (k) { return cart[k] > 0 && outOfStock(k); }); };
+
   var gov = '';
   try { gov = localStorage.getItem('kh-gov-v1') || ''; } catch (e) { gov = ''; }
   var count = function () { return Object.keys(cart).reduce(function (n, k) { return n + cart[k]; }, 0); };
@@ -589,11 +641,13 @@ var SHIPPING = {
     return true;
   }
   function cardHTML(p) {
-    return '<article class="card" data-id="' + p.slug + '">' +
+    var o = outOfStock(p.slug);
+    return '<article class="card' + (o ? ' out' : '') + '" data-id="' + p.slug + '">' +
       '<a class="card-link" href="#/p/' + p.slug + '" aria-label="' + esc(p.name) + ' — ' + money(p.price) + '">' +
         '<div class="thumb">' +
           '<img src="' + p.img + '" alt="' + esc(p.alt) + '" width="600" height="450" loading="lazy" decoding="async" onerror="this.style.display=\'none\'">' +
           (p.old ? '<span class="off">−' + pct(p) + '%</span>' : '') +
+          (o ? '<span class="oos">غير متوفر</span>' : '') +
         '</div>' +
         '<div class="card-body">' +
           '<h3 class="card-name">' + esc(p.name) + '</h3>' +
@@ -601,7 +655,7 @@ var SHIPPING = {
             (p.old ? '<s class="was">' + p.old + '</s>' : '') + '</div></div>' +
         '</div>' +
       '</a>' +
-      '<button class="add" data-add="' + p.slug + '" aria-label="أضيفي ' + esc(p.name) + ' للسلة">' + ICON_ADD + '</button>' +
+      '<button class="add" data-add="' + p.slug + '"' + (o ? ' disabled aria-disabled="true"' : '') + ' aria-label="أضيفي ' + esc(p.name) + ' للسلة">' + ICON_ADD + '</button>' +
       '</article>';
   }
   var COUNTS = (function () { var c = { all: PRODUCTS.length }; PRODUCTS.forEach(function (p) { c[p.cat] = (c[p.cat] || 0) + 1; }); return c; })();
@@ -669,12 +723,14 @@ var SHIPPING = {
       return;
     }
     body.innerHTML = lines().map(function (l) {
-      return '<div class="ci">' +
+      var o = outOfStock(l.p.slug);
+      return '<div class="ci' + (o ? ' out' : '') + '">' +
         '<div class="ci-img"><img src="' + imgOf(l.p.slug) + '" alt="' + esc(l.p.alt) + '" width="74" height="74"></div>' +
-        '<div class="ci-main"><div class="ci-top"><div class="ci-name">' + esc(l.p.name) + '</div>' +
+        '<div class="ci-main"><div class="ci-top"><div class="ci-name">' + esc(l.p.name) + (o ? '<span class="ci-flag">غير متوفر</span>' : '') + '</div>' +
         '<div class="ci-price">' + money(l.p.price * l.q) + '</div></div>' +
         '<div class="ci-meta">' + (l.p.old ? 'قبل الخصم ' + money(l.p.old) : 'السعر الأساسي ' + money(l.p.price)) + '</div>' +
-        '<div class="ci-row"><div class="qty sm"><button data-dec="' + l.p.slug + '" aria-label="قلّل الكمية"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 12h12"/></svg></button><span>' + l.q + '</span><button data-inc="' + l.p.slug + '" aria-label="زوّد الكمية"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 6v12M6 12h12"/></svg></button></div>' +
+        (o ? '<div class="ci-note">غير متوفر حاليًا — شيلها عشان تكمّلي الطلب</div>' : '') +
+        '<div class="ci-row"><div class="qty sm"><button data-dec="' + l.p.slug + '" aria-label="قلّل الكمية"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 12h12"/></svg></button><span>' + l.q + '</span><button data-inc="' + l.p.slug + '"' + (o ? ' disabled' : '') + ' aria-label="زوّد الكمية"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 6v12M6 12h12"/></svg></button></div>' +
         '<button class="rm" data-rm="' + l.p.slug + '">شيلها من السلة</button></div></div></div>';
     }).join('');
     foot.innerHTML =
@@ -683,13 +739,17 @@ var SHIPPING = {
       (discount() ? '<div class="row disc"><span>الخصم</span><span>− ' + money(discount()) + '</span></div>' : '') +
       '<div class="row"><span>الشحن</span><span' + (shipCost() === null ? ' style="color:var(--muted);font-size:12.5px"' : '') + '>' + shipLabel() + '</span></div>' +
       '<div class="row total"><span>' + (shipCost() === null ? 'الإجمالي قبل الشحن' : 'المطلوب') + '</span><span>' + money(grand()) + '</span></div></div>' +
-      '<button class="btn block" id="toCheckout">إتمام الطلب</button>' +
+      '<button class="btn block" id="toCheckout"' + (anyOut() ? ' disabled' : '') + '>إتمام الطلب</button>' +
+      (anyOut() ? '<p class="oos-note">فيه حاجة في السلة غير متوفرة. شيلها عشان تكمّلي الطلب.</p>' : '') +
       '<p style="font-size:11px;color:var(--muted);text-align:center;margin-top:8px">' + (subtotal() >= SHIPPING.freeOver ? 'شحن مجاني وصلتِ لحد الشحن المجاني.' : 'الشحن مجاني فوق ' + money(SHIPPING.freeOver) + '، فاضل ' + money(SHIPPING.freeOver - subtotal()) + ' وتوصلي للشحن المجاني.') + '</p>';
     $('#toCheckout').addEventListener('click', function () { closeSheets(); openCheckout(); });
   }
 
   function add(slug, qty) {
-    cart[slug] = (cart[slug] || 0) + (qty || 1);
+    if (outOfStock(slug)) { toast('المنتج ده غير متوفر حاليًا'); return; }
+    var q = (cart[slug] || 0) + (qty || 1), cap = stockOf(slug);
+    if (cap !== null && q > cap) { q = cap; toast('المتاح ' + cap + ' قطع بس'); }
+    cart[slug] = q;
     saveCart(); renderCart();
     toast('اتضافت للسلة: ' + bySlug[slug].name);
   }
@@ -716,12 +776,14 @@ var SHIPPING = {
   var pdQty = 1, pdSlug = null;
   function openProduct(slug) {
     var p = bySlug[slug]; if (!p) return;
+    var o = outOfStock(slug), low = lowStock(slug);
     pdSlug = slug; pdQty = 1;
     $('#pdTitle').textContent = p.name;
     $('#pdBody').innerHTML =
-      '<div class="pd-img"><img src="' + imgOf(slug) + '" alt="' + esc(p.alt) + '" width="600" height="450"></div>' +
+      '<div class="pd-img' + (o ? ' out' : '') + '"><img src="' + imgOf(slug) + '" alt="' + esc(p.alt) + '" width="600" height="450"></div>' +
       '<span class="pd-cat">' + CATS[p.cat] + '</span>' +
       '<h3 class="pd-name">' + esc(p.name) + '</h3>' +
+      (o ? '<div class="pd-stock out">غير متوفر</div>' : (low ? '<div class="pd-stock">باقي ' + low + ' قطع</div>' : '')) +
       '<div class="pd-price"><span class="now">' + money(p.price) + '</span>' + (p.old ? '<s class="was">' + money(p.old) + '</s><span class="off" style="position:static">−' + pct(p) + '%</span>' : '') + '</div>' +
       '<p class="pd-desc">' + esc(p.desc) + '</p>' +
       '<div class="pd-facts">' +
@@ -732,7 +794,8 @@ var SHIPPING = {
     $('#pdFooter').innerHTML =
       '<div style="display:flex;align-items:center;gap:10px">' +
       '<div class="qty"><button id="pdDec" aria-label="قلّل الكمية"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 12h12"/></svg></button><span id="pdQty">1</span><button id="pdInc" aria-label="زوّد الكمية"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 6v12M6 12h12"/></svg></button></div>' +
-      '<button class="btn" id="pdAdd" style="flex:1">أضيفي للسلة · ' + money(p.price) + '</button></div>';
+      (o ? '<button class="btn" id="pdAdd" style="flex:1" disabled>غير متوفر</button></div>' : '<button class="btn" id="pdAdd" style="flex:1">أضيفي للسلة · ' + money(p.price) + '</button></div>');
+    if (o) { var qb = $('#pdFooter .qty'); if (qb) qb.style.display = 'none'; }
     var qEl = $('#pdQty');
     var sync = function () { qEl.textContent = pdQty; $('#pdAdd').innerHTML = 'أضيفي للسلة · ' + money(p.price * pdQty); };
     $('#pdInc').addEventListener('click', function () { pdQty = Math.min(20, pdQty + 1); sync(); });
@@ -746,6 +809,7 @@ var SHIPPING = {
   var coPage = $('#checkoutPage');
   function openCheckout() {
     if (!count()) { toast('السلة فاضية'); return; }
+    if (anyOut()) { toast('شيل الحاجات اللي مش متوفرة الأول'); return; }
     renderCheckout();
     coPage.classList.add('on'); coPage.setAttribute('aria-hidden', 'false'); lock(true);
     if (location.hash !== '#/checkout') history.pushState(null, '', '#/checkout');
